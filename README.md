@@ -25,9 +25,8 @@ python main.py ingest <arxiv_id>
 これだけで以下を自動実行します：
 
 1. 論文を取り込み（メタデータ・Markdown）
-2. Semantic Scholar APIで参考文献を取得
-3. Gemini Flashで重要な先行研究を選別
-4. 選別された論文を一括取り込み
+2. Gemini + Google Search で参考文献から重要論文を選別・arXiv ID検索
+3. 選別された論文を一括取り込み
 
 **対応する入力形式:**
 - `2401.12345` - arXiv ID
@@ -38,7 +37,6 @@ python main.py ingest <arxiv_id>
 
 **オプション:**
 - `--top-n N` - 選別する重要引用の数（デフォルト: 5）
-- `--limit N` - 参考文献の取得上限（デフォルト: 100）
 - `-f, --force` - 既存データを上書き
 
 ## その他のコマンド
@@ -55,7 +53,7 @@ data/papers/
 ├── 2401.12345/
 │   ├── metadata.json   # メタデータ + 参照元情報(cited_by)
 │   ├── content.md      # 論文本文（Markdown）
-│   └── refs.json       # 参考文献・重要引用
+│   └── refs.json       # 重要引用
 └── ...
 ```
 
@@ -91,12 +89,9 @@ claude "data/papers/ 以下の論文を読んで、手法の違いを比較し�
 | 変数名 | 必須 | 説明 |
 |--------|------|------|
 | `GEMINI_API_KEY` | Yes | [Google AI Studio](https://aistudio.google.com/apikey)で取得 |
-| `SEMANTIC_SCHOLAR_API_KEY` | No | 高レート制限用（オプション） |
 
 ## トラブルシューティング
 
 **HTML取得に失敗する** - 一部の論文はHTML版が未提供。メタデータのみ保存されます。
 
-**Semantic Scholarで論文が見つからない** - 新しい論文は未インデックスの可能性。数日待って再試行してください。
-
-**レート制限エラー** - 自動リトライしますが、エラーが続く場合は少し待ってから再試行してください。
+**arXiv IDが見つからない** - 古い論文やarXivに未登録の論文はスキップされます。

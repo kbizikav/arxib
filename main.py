@@ -12,7 +12,7 @@ import json
 import sys
 from time import sleep
 
-from src import ingest, references, citation_select, storage, config
+from src import ingest, citation_select, storage, config
 
 
 def fetch_and_save_paper(arxiv_id: str, force: bool = False, cited_by: dict = None) -> bool:
@@ -73,7 +73,7 @@ def fetch_and_save_paper(arxiv_id: str, force: bool = False, cited_by: dict = No
 
 
 def cmd_ingest(args):
-    """論文を取り込む（参考文献抽出・重要引用選別・重要論文取り込みも実行）"""
+    """論文を取り込む（重要引用選別・重要論文取り込みも実行）"""
     arxiv_id = ingest.parse_arxiv_id(args.arxiv_id)
 
     # Step 1: 論文取り込み
@@ -81,69 +81,49 @@ def cmd_ingest(args):
     if not fetch_and_save_paper(arxiv_id, args.force):
         sys.exit(1)
 
-    # Step 2: 参考文献抽出
-    print(f"\n[Step 2] Fetching references from Semantic Scholar...")
-
-    paper_id = references.get_paper_id(arxiv_id)
-    if not paper_id:
-        print("  Warning: Paper not found in Semantic Scholar (may not be indexed yet)")
-        print("  Skipping reference extraction.")
-        storage.save_references(arxiv_id, [], None)
-        print(f"\nDone! Saved to: {storage.get_paper_dir(arxiv_id)}")
-        return
-
-    refs = references.fetch_references(paper_id, limit=args.limit)
-    print(f"  Found {len(refs)} references")
-
-    if not refs:
-        storage.save_references(arxiv_id, [], None)
-        print(f"\nDone! Saved to: {storage.get_paper_dir(arxiv_id)}")
-        return
-
-    refs_dict = [
-        {
-            "title": r.title,
-            "arxiv_id": r.arxiv_id,
-            "doi": r.doi,
-            "authors": r.authors,
-            "year": r.year,
-        }
-        for r in refs
-    ]
-
-    # Step 3: 重要引用選別
-    important = None
+    # Step 2: 重要引用選別（Gemini + Google Search）
     if not config.GEMINI_API_KEY:
-        print("\n[Step 3] Skipped (GEMINI_API_KEY not set)")
-        storage.save_references(arxiv_id, refs_dict, None)
-    else:
-        metadata = storage.load_metadata(arxiv_id)
-        print(f"\n[Step 3] Selecting {args.top_n} important citations with Gemini...")
-        try:
-            important_list = citation_select.select_important_citations(
-                title=metadata["title"],
-                abstract=metadata["abstract"],
-                references=refs_dict,
-                n=args.top_n,
-                api_key=config.GEMINI_API_KEY,
-            )
-            important = [
-                {"title": c.title, "arxiv_id": c.arxiv_id, "reason": c.reason}
-                for c in important_list
-            ]
-            print(f"  Selected {len(important)} important citations")
-            storage.save_references(arxiv_id, refs_dict, important)
-        except Exception as e:
-            print(f"  Warning: Failed to select important citations: {e}")
-            storage.save_references(arxiv_id, refs_dict, None)
-            important = None
+        print("\n[Step 2] Skipped (GEMINI_API_KEY not set)")
+        print(f"\nDone! Saved to: {storage.get_paper_dir(arxiv_id)}")
+        return
 
-    # Step 4: 重要論文の取り込み
+    # Markdownを読み込み
+    paper_dir = storage.get_paper_dir(arxiv_id)
+    markdown_path = paper_dir / "content.md"
+    if not markdown_path.exists():
+        print("\n[Step 2] Skipped (no Markdown content)")
+        print(f"\nDone! Saved to: {paper_dir}")
+        return
+
+    markdown = markdown_path.read_text()
+
+    print(f"\n[Step 2] Selecting {args.top_n} important citations with Gemini + Google Search...")
+    try:
+        important_list = citation_select.select_important_citations(
+            markdown=markdown,
+            n=args.top_n,
+            api_key=config.GEMINI_API_KEY,
+        )
+        important = [
+            {"title": c.title, "arxiv_id": c.arxiv_id, "reason": c.reason}
+            for c in important_list
+        ]
+        print(f"  Selected {len(important)} important citations with arXiv IDs")
+
+        # refs.jsonに保存（references は空、important_citations のみ）
+        storage.save_references(arxiv_id, [], important)
+
+    except Exception as e:
+        print(f"  Warning: Failed to select important citations: {e}")
+        print(f"\nDone! Saved to: {paper_dir}")
+        return
+
+    # Step 3: 重要論文の取り込み
     if important:
         # arXiv IDがある論文のみフィルタ
         to_ingest = [c for c in important if c.get("arxiv_id")]
         if to_ingest:
-            print(f"\n[Step 4] Ingesting {len(to_ingest)} important papers...")
+            print(f"\n[Step 3] Ingesting {len(to_ingest)} important papers...")
             for i, citation in enumerate(to_ingest, 1):
                 cite_arxiv_id = citation["arxiv_id"]
                 print(f"\n  [{i}/{len(to_ingest)}] {cite_arxiv_id}")
@@ -160,9 +140,9 @@ def cmd_ingest(args):
                 if i < len(to_ingest):
                     sleep(ingest.ARXIV_API_DELAY)
         else:
-            print(f"\n[Step 4] No important papers with arXiv ID to ingest")
+            print(f"\n[Step 3] No important papers with arXiv ID to ingest")
     else:
-        print(f"\n[Step 4] Skipped (no important citations selected)")
+        print(f"\n[Step 3] Skipped (no important citations selected)")
 
     print(f"\nDone! All papers saved to: {config.DATA_DIR}")
 
@@ -216,11 +196,10 @@ Examples:
     # ingest コマンド
     p_ingest = subparsers.add_parser(
         "ingest",
-        help="論文を取り込む（参考文献抽出・重要引用選別・重要論文取り込みも実行）"
+        help="論文を取り込む（重要引用選別・重要論文取り込みも実行）"
     )
     p_ingest.add_argument("arxiv_id", help="arXiv ID or URL")
     p_ingest.add_argument("-f", "--force", action="store_true", help="強制的に再取得")
-    p_ingest.add_argument("--limit", type=int, default=100, help="参考文献の取得上限 (default: 100)")
     p_ingest.add_argument("--top-n", type=int, default=5, help="重要引用の選別数 (default: 5)")
     p_ingest.set_defaults(func=cmd_ingest)
 
