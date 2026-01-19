@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-papers-bot: arXiv論文管理CLIツール
+papers-bot: arXiv paper management CLI tool
 
 Usage:
     python main.py ingest <arxiv_id>
@@ -17,17 +17,17 @@ from src import ingest, citation_select, storage, config
 
 def fetch_and_save_paper(arxiv_id: str, force: bool = False, cited_by: dict = None) -> bool:
     """
-    論文を取り込んで保存する共通処理
+    Fetch and save a paper (common processing)
 
     Args:
         arxiv_id: arXiv ID
-        force: 強制的に再取得するか
-        cited_by: 参照元情報 {"arxiv_id": "...", "reason": "..."}
+        force: Force re-fetch
+        cited_by: Citation source info {"arxiv_id": "...", "reason": "..."}
 
     Returns:
-        bool: 成功したかどうか
+        bool: Success or failure
     """
-    # 既に取り込み済みの場合はスキップ
+    # Skip if already ingested
     if storage.is_ingested(arxiv_id) and not force:
         print(f"  Already ingested: {arxiv_id}")
         return True
@@ -43,7 +43,13 @@ def fetch_and_save_paper(arxiv_id: str, force: bool = False, cited_by: dict = No
     try:
         html_result = ingest.fetch_html(arxiv_id)
         markdown = ingest.convert_to_markdown(html_result.html)
-        print(f"  HTML: {html_result.source}")
+        # Validate Markdown quality
+        is_valid, error_msg = ingest.validate_markdown(markdown)
+        if not is_valid:
+            print(f"  Warning: Invalid Markdown content ({error_msg})")
+            markdown = None  # Don't save
+        else:
+            print(f"  HTML: {html_result.source}")
     except Exception as e:
         print(f"  Warning: Failed to fetch HTML: {e}")
 
@@ -59,7 +65,7 @@ def fetch_and_save_paper(arxiv_id: str, force: bool = False, cited_by: dict = No
         "html_source": html_result.source if html_result else None,
     }
 
-    # 重要引用として取り込まれた場合、参照元情報を追加
+    # Add citation source info if ingested as important citation
     if cited_by:
         metadata["cited_by"] = cited_by
 
@@ -73,21 +79,21 @@ def fetch_and_save_paper(arxiv_id: str, force: bool = False, cited_by: dict = No
 
 
 def cmd_ingest(args):
-    """論文を取り込む（重要引用選別・重要論文取り込みも実行）"""
+    """Ingest a paper (also runs important citation selection and ingestion)"""
     arxiv_id = ingest.parse_arxiv_id(args.arxiv_id)
 
-    # Step 1: 論文取り込み
+    # Step 1: Ingest paper
     print(f"[Step 1] Ingesting {arxiv_id}...")
     if not fetch_and_save_paper(arxiv_id, args.force):
         sys.exit(1)
 
-    # Step 2: 重要引用選別（Gemini + Google Search）
+    # Step 2: Important citation selection (Gemini + Google Search)
     if not config.GEMINI_API_KEY:
         print("\n[Step 2] Skipped (GEMINI_API_KEY not set)")
         print(f"\nDone! Saved to: {storage.get_paper_dir(arxiv_id)}")
         return
 
-    # Markdownを読み込み
+    # Load Markdown
     paper_dir = storage.get_paper_dir(arxiv_id)
     markdown_path = paper_dir / "content.md"
     if not markdown_path.exists():
@@ -110,7 +116,7 @@ def cmd_ingest(args):
         ]
         print(f"  Selected {len(important)} important citations with arXiv IDs")
 
-        # refs.jsonに保存（references は空、important_citations のみ）
+        # Save to refs.json (references empty, important_citations only)
         storage.save_references(arxiv_id, [], important)
 
     except Exception as e:
@@ -118,9 +124,9 @@ def cmd_ingest(args):
         print(f"\nDone! Saved to: {paper_dir}")
         return
 
-    # Step 3: 重要論文の取り込み
+    # Step 3: Ingest important papers
     if important:
-        # arXiv IDがある論文のみフィルタ
+        # Filter papers with arXiv IDs
         to_ingest = [c for c in important if c.get("arxiv_id")]
         if to_ingest:
             print(f"\n[Step 3] Ingesting {len(to_ingest)} important papers...")
@@ -129,14 +135,14 @@ def cmd_ingest(args):
                 print(f"\n  [{i}/{len(to_ingest)}] {cite_arxiv_id}")
                 print(f"    Reason: {citation['reason'][:60]}...")
 
-                # 参照元情報を付与して取り込み
+                # Ingest with citation source info
                 cited_by = {
                     "arxiv_id": arxiv_id,
                     "reason": citation["reason"],
                 }
                 fetch_and_save_paper(cite_arxiv_id, args.force, cited_by=cited_by)
 
-                # レート制限対策
+                # Rate limit protection
                 if i < len(to_ingest):
                     sleep(ingest.ARXIV_API_DELAY)
         else:
@@ -148,7 +154,7 @@ def cmd_ingest(args):
 
 
 def cmd_list(args):
-    """取り込み済み論文を一覧表示"""
+    """List ingested papers"""
     papers_dir = config.DATA_DIR
     if not papers_dir.exists():
         print("No papers ingested yet.")
@@ -167,7 +173,7 @@ def cmd_list(args):
         print("No papers ingested yet.")
         return
 
-    # 取り込み日時でソート
+    # Sort by ingestion time
     papers.sort(key=lambda x: x.get("ingested_at", ""), reverse=True)
 
     print(f"Found {len(papers)} papers:\n")
@@ -182,7 +188,7 @@ def cmd_list(args):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="papers-bot: arXiv論文管理CLIツール",
+        description="papers-bot: arXiv paper management CLI tool",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -193,18 +199,18 @@ Examples:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    # ingest コマンド
+    # ingest command
     p_ingest = subparsers.add_parser(
         "ingest",
-        help="論文を取り込む（重要引用選別・重要論文取り込みも実行）"
+        help="Ingest a paper (also runs important citation selection and ingestion)"
     )
     p_ingest.add_argument("arxiv_id", help="arXiv ID or URL")
-    p_ingest.add_argument("-f", "--force", action="store_true", help="強制的に再取得")
-    p_ingest.add_argument("--top-n", type=int, default=5, help="重要引用の選別数 (default: 5)")
+    p_ingest.add_argument("-f", "--force", action="store_true", help="Force re-fetch")
+    p_ingest.add_argument("--top-n", type=int, default=5, help="Number of important citations to select (default: 5)")
     p_ingest.set_defaults(func=cmd_ingest)
 
-    # list コマンド
-    p_list = subparsers.add_parser("list", help="取り込み済み論文を一覧表示")
+    # list command
+    p_list = subparsers.add_parser("list", help="List ingested papers")
     p_list.set_defaults(func=cmd_list)
 
     args = parser.parse_args()

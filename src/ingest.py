@@ -1,7 +1,7 @@
 """
-論文取り込みモジュール
+Paper ingestion module
 
-依存: arxiv, requests, beautifulsoup4, lxml, markdownify
+Dependencies: arxiv, requests, beautifulsoup4, lxml, markdownify
 """
 
 import re
@@ -12,7 +12,7 @@ from markdownify import markdownify as md
 from dataclasses import dataclass
 from datetime import datetime
 
-# arXiv APIのレート制限対策（3秒推奨）
+# arXiv API rate limit (3 seconds recommended)
 ARXIV_API_DELAY = 3.0
 
 
@@ -35,53 +35,53 @@ class HtmlResult:
 
 def parse_arxiv_id(input_str: str) -> str:
     """
-    様々な形式のarXiv ID入力を正規化
+    Normalize various arXiv ID input formats
 
-    対応形式:
+    Supported formats:
         - 2401.12345
         - 2401.12345v1
         - https://arxiv.org/abs/2401.12345
         - https://arxiv.org/html/2401.12345v1
         - arXiv:2401.12345
-        - hep-th/9901001 (古い形式)
+        - hep-th/9901001 (old format)
 
     Returns:
-        str: 正規化されたarXiv ID (例: "2401.12345v1", "hep-th/9901001")
+        str: Normalized arXiv ID (e.g., "2401.12345v1", "hep-th/9901001")
     """
     s = input_str.strip()
 
-    # URL形式: https://arxiv.org/abs/... or https://arxiv.org/html/...
+    # URL format: https://arxiv.org/abs/... or https://arxiv.org/html/...
     url_match = re.search(r'arxiv\.org/(?:abs|html|pdf)/(.+?)(?:\.pdf)?$', s)
     if url_match:
         return url_match.group(1)
 
-    # arXiv:プレフィックス形式
+    # arXiv: prefix format
     if s.lower().startswith('arxiv:'):
         return s[6:]
 
-    # そのまま返す (bare ID または 古い形式)
+    # Return as-is (bare ID or old format)
     return s
 
 
 def fetch_metadata(arxiv_id: str) -> Paper:
     """
-    arXiv APIからメタデータを取得
+    Fetch metadata from arXiv API
 
     Args:
-        arxiv_id: arXiv ID (例: "2401.12345" または "2401.12345v1")
+        arxiv_id: arXiv ID (e.g., "2401.12345" or "2401.12345v1")
 
     Returns:
-        Paper: 論文メタデータ
+        Paper: Paper metadata
 
     Raises:
-        StopIteration: 論文が見つからない場合
+        StopIteration: If paper not found
     """
     client = arxiv.Client()
     search = arxiv.Search(id_list=[arxiv_id])
     result = next(client.results(search))
 
     return Paper(
-        arxiv_id=result.entry_id.split("/")[-1],  # URLからID抽出
+        arxiv_id=result.entry_id.split("/")[-1],  # Extract ID from URL
         title=result.title,
         authors=[a.name for a in result.authors],
         abstract=result.summary,
@@ -92,21 +92,21 @@ def fetch_metadata(arxiv_id: str) -> Paper:
 
 def fetch_html(arxiv_id: str) -> HtmlResult:
     """
-    HTML版論文を取得（arXiv公式 → ar5iv の順で試行）
+    Fetch HTML version of paper (tries arXiv official first, then ar5iv)
 
     Args:
         arxiv_id: arXiv ID
 
     Returns:
-        HtmlResult: HTML文字列とソース情報
+        HtmlResult: HTML string and source info
 
     Raises:
-        Exception: 両方のソースで取得失敗時
+        Exception: If both sources fail
     """
-    # バージョン付きIDをそのまま使用（arXiv公式はバージョン対応）
-    # ar5ivはバージョンなしのみ対応
+    # Use versioned ID as-is (arXiv official supports versions)
+    # ar5iv only supports version-less IDs
 
-    # 古い形式（hep-th/9901001）のバージョン除去は不要
+    # Old format (hep-th/9901001) doesn't need version removal
     if re.match(r'^\d{4}\.\d+', arxiv_id):
         base_id = arxiv_id.split("v")[0]
     else:
@@ -131,21 +131,21 @@ def fetch_html(arxiv_id: str) -> HtmlResult:
 
 def convert_to_markdown(html: str) -> str:
     """
-    HTMLをMarkdownに変換
+    Convert HTML to Markdown
 
     Args:
-        html: HTML文字列
+        html: HTML string
 
     Returns:
-        str: Markdown形式のテキスト
+        str: Markdown formatted text
     """
     soup = BeautifulSoup(html, "lxml")
 
-    # 不要な要素を除去
+    # Remove unnecessary elements
     for tag in soup(["script", "style", "nav", "header", "footer"]):
         tag.decompose()
 
-    # 本文部分を取得（articleタグがあればそれを使う）
+    # Get main content (use article tag if available)
     article = soup.find("article")
     if article:
         content = str(article)
@@ -153,10 +153,36 @@ def convert_to_markdown(html: str) -> str:
         body = soup.find("body")
         content = str(body) if body else str(soup)
 
-    # Markdownに変換
+    # Convert to Markdown
     markdown = md(content, heading_style="ATX", strip=["a"])
 
-    # 余分な空行を整理
+    # Clean up excessive blank lines
     markdown = re.sub(r'\n{3,}', '\n\n', markdown)
 
     return markdown.strip()
+
+
+# Markdown validation settings
+MIN_TEXT_LENGTH = 1000  # Minimum 1000 characters of text content
+
+
+def validate_markdown(markdown: str) -> tuple[bool, str]:
+    """
+    Validate if Markdown content is valid
+
+    Args:
+        markdown: Markdown string
+
+    Returns:
+        tuple[bool, str]: (is_valid, error_message)
+    """
+    # Remove image/link markdown syntax to extract text only
+    text_only = re.sub(r'!\[.*?\]\(.*?\)', '', markdown)  # Remove images
+    text_only = re.sub(r'\[.*?\]\(.*?\)', '', text_only)  # Remove links
+    text_only = re.sub(r'[#*_`~\[\](){}|>-]', '', text_only)  # Remove markdown symbols
+    text_only = re.sub(r'\s+', ' ', text_only).strip()  # Normalize whitespace
+
+    if len(text_only) < MIN_TEXT_LENGTH:
+        return False, f"Text content too short ({len(text_only)} chars, min {MIN_TEXT_LENGTH})"
+
+    return True, ""

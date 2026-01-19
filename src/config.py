@@ -1,15 +1,15 @@
 """
-設定モジュール
+Configuration module
 """
 
 import os
 from pathlib import Path
 
-# API Keys (環境変数から取得)
+# API Keys (from environment variables)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
-# データ保存先
+# Data storage directory
 DATA_DIR = Path(os.getenv("PAPERS_DATA_DIR", "data/papers"))
 
-# デフォルト設定
+# Default settings
 DEFAULT_IMPORTANT_CITATIONS_COUNT = 5
