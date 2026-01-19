@@ -24,7 +24,7 @@ python main.py ingest <arxiv_id>
 
 これだけで以下を自動実行します：
 
-1. 論文を取り込み（メタデータ・HTML・テキスト）
+1. 論文を取り込み（メタデータ・Markdown）
 2. Semantic Scholar APIで参考文献を取得
 3. Gemini Flashで重要な先行研究を選別
 4. 選別された論文を一括取り込み
@@ -53,11 +53,25 @@ python main.py list
 ```
 data/papers/
 ├── 2401.12345/
-│   ├── metadata.json    # メタデータ
-│   ├── original.html    # HTML版論文
-│   ├── text.txt         # 抽出テキスト
-│   └── refs.json        # 参考文献・重要引用
+│   ├── metadata.json   # メタデータ + 参照元情報(cited_by)
+│   ├── content.md      # 論文本文（Markdown）
+│   └── refs.json       # 参考文献・重要引用
 └── ...
+```
+
+### metadata.json
+
+```json
+{
+  "arxiv_id": "1409.0473v7",
+  "title": "Neural Machine Translation by Jointly Learning to Align and Translate",
+  "authors": ["..."],
+  "abstract": "...",
+  "cited_by": {
+    "arxiv_id": "1706.03762",
+    "reason": "アテンションメカニズムを初めて導入した論文..."
+  }
+}
 ```
 
 ## 質問応答・研究アイデア生成
@@ -66,7 +80,7 @@ data/papers/
 
 ```bash
 # 論文について質問
-claude "data/papers/2401.12345/text.txt を読んで、この論文の主要な貢献を説明して"
+claude "data/papers/2401.12345/content.md を読んで、この論文の主要な貢献を説明して"
 
 # 複数論文を比較
 claude "data/papers/ 以下の論文を読んで、手法の違いを比較して"
@@ -81,7 +95,7 @@ claude "data/papers/ 以下の論文を読んで、手法の違いを比較し�
 
 ## トラブルシューティング
 
-**HTML取得に失敗する** - 一部の論文はHTML版が未提供。メタデータは保存されます。
+**HTML取得に失敗する** - 一部の論文はHTML版が未提供。メタデータのみ保存されます。
 
 **Semantic Scholarで論文が見つからない** - 新しい論文は未インデックスの可能性。数日待って再試行してください。
 

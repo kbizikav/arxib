@@ -46,23 +46,13 @@ def save_metadata(arxiv_id: str, metadata: dict) -> Path:
     return path
 
 
-def save_html(arxiv_id: str, html: str) -> Path:
-    """HTMLを保存"""
+def save_markdown(arxiv_id: str, markdown: str) -> Path:
+    """Markdownを保存"""
     paper_dir = get_paper_dir(arxiv_id)
     paper_dir.mkdir(parents=True, exist_ok=True)
 
-    path = paper_dir / "original.html"
-    path.write_text(html)
-    return path
-
-
-def save_text(arxiv_id: str, text: str) -> Path:
-    """抽出テキストを保存"""
-    paper_dir = get_paper_dir(arxiv_id)
-    paper_dir.mkdir(parents=True, exist_ok=True)
-
-    path = paper_dir / "text.txt"
-    path.write_text(text)
+    path = paper_dir / "content.md"
+    path.write_text(markdown)
     return path
 
 

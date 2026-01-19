@@ -1,13 +1,14 @@
 """
 論文取り込みモジュール
 
-依存: arxiv, requests, beautifulsoup4, lxml
+依存: arxiv, requests, beautifulsoup4, lxml, markdownify
 """
 
 import re
 import arxiv
 import requests
 from bs4 import BeautifulSoup
+from markdownify import markdownify as md
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -128,18 +129,15 @@ def fetch_html(arxiv_id: str) -> HtmlResult:
     raise Exception(f"Failed to fetch HTML from all sources: {'; '.join(errors)}")
 
 
-def extract_text(html: str) -> str:
+def convert_to_markdown(html: str) -> str:
     """
-    HTMLから本文テキストを抽出
+    HTMLをMarkdownに変換
 
     Args:
         html: HTML文字列
 
     Returns:
-        str: 抽出されたプレーンテキスト
-
-    Note:
-        数式やテーブルの品質劣化は許容する設計
+        str: Markdown形式のテキスト
     """
     soup = BeautifulSoup(html, "lxml")
 
@@ -147,6 +145,18 @@ def extract_text(html: str) -> str:
     for tag in soup(["script", "style", "nav", "header", "footer"]):
         tag.decompose()
 
-    # テキスト抽出
-    text = soup.get_text(separator="\n", strip=True)
-    return text
+    # 本文部分を取得（articleタグがあればそれを使う）
+    article = soup.find("article")
+    if article:
+        content = str(article)
+    else:
+        body = soup.find("body")
+        content = str(body) if body else str(soup)
+
+    # Markdownに変換
+    markdown = md(content, heading_style="ATX", strip=["a"])
+
+    # 余分な空行を整理
+    markdown = re.sub(r'\n{3,}', '\n\n', markdown)
+
+    return markdown.strip()

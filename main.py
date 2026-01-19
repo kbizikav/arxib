@@ -15,9 +15,14 @@ from time import sleep
 from src import ingest, references, citation_select, storage, config
 
 
-def fetch_and_save_paper(arxiv_id: str, force: bool = False) -> bool:
+def fetch_and_save_paper(arxiv_id: str, force: bool = False, cited_by: dict = None) -> bool:
     """
     論文を取り込んで保存する共通処理
+
+    Args:
+        arxiv_id: arXiv ID
+        force: 強制的に再取得するか
+        cited_by: 参照元情報 {"arxiv_id": "...", "reason": "..."}
 
     Returns:
         bool: 成功したかどうか
@@ -34,10 +39,10 @@ def fetch_and_save_paper(arxiv_id: str, force: bool = False) -> bool:
         return False
 
     html_result = None
-    text = None
+    markdown = None
     try:
         html_result = ingest.fetch_html(arxiv_id)
-        text = ingest.extract_text(html_result.html)
+        markdown = ingest.convert_to_markdown(html_result.html)
         print(f"  HTML: {html_result.source}")
     except Exception as e:
         print(f"  Warning: Failed to fetch HTML: {e}")
@@ -53,12 +58,15 @@ def fetch_and_save_paper(arxiv_id: str, force: bool = False) -> bool:
         "html_url": html_result.url if html_result else None,
         "html_source": html_result.source if html_result else None,
     }
+
+    # 重要引用として取り込まれた場合、参照元情報を追加
+    if cited_by:
+        metadata["cited_by"] = cited_by
+
     storage.save_metadata(arxiv_id, metadata)
 
-    if html_result:
-        storage.save_html(arxiv_id, html_result.html)
-    if text:
-        storage.save_text(arxiv_id, text)
+    if markdown:
+        storage.save_markdown(arxiv_id, markdown)
 
     print(f"  Saved: {paper.title[:60]}...")
     return True
@@ -141,7 +149,12 @@ def cmd_ingest(args):
                 print(f"\n  [{i}/{len(to_ingest)}] {cite_arxiv_id}")
                 print(f"    Reason: {citation['reason'][:60]}...")
 
-                fetch_and_save_paper(cite_arxiv_id, args.force)
+                # 参照元情報を付与して取り込み
+                cited_by = {
+                    "arxiv_id": arxiv_id,
+                    "reason": citation["reason"],
+                }
+                fetch_and_save_paper(cite_arxiv_id, args.force, cited_by=cited_by)
 
                 # レート制限対策
                 if i < len(to_ingest):
