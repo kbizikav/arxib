@@ -72,17 +72,25 @@ data/papers/
 }
 ```
 
-## 質問応答・研究アイデア生成
+## 質問応答・研究アイデア生成（Claude Code連携）
 
-保存されたファイルを Claude Code で読み込んで行います：
+このリポジトリ内で Claude Code を起動すると、`CLAUDE.md` の指示に基づいて論文の検索・QA・研究アイデア生成を自律的に行えます。
 
 ```bash
-# 論文について質問
-claude "data/papers/2401.12345/content.md を読んで、この論文の主要な貢献を説明して"
+# リポジトリ内でClaude Codeを起動
+cd papers-bot
+claude
 
-# 複数論文を比較
-claude "data/papers/ 以下の論文を読んで、手法の違いを比較して"
+# 質問例
+> Transformerの論文について、self-attentionの計算量を説明して
+> 取り込み済みの論文を比較して、attention機構の発展を整理して
+> この分野で新しい研究アイデアを提案して
 ```
+
+Claude Code は必要に応じて：
+- `data/papers/` 内の論文を検索・参照
+- 未取り込みの論文を `python main.py ingest` で自動取得
+- 引用関係（`cited_by`, `important_citations`）を辿って関連研究を探索
 
 ## 環境変数
 

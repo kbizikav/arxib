@@ -62,6 +62,32 @@ def parse_arxiv_id(input_str: str) -> str:
     return s
 
 
+def validate_arxiv_id(arxiv_id: str) -> tuple[bool, str]:
+    """
+    Validate arXiv ID format
+
+    Args:
+        arxiv_id: arXiv ID to validate
+
+    Returns:
+        tuple[bool, str]: (is_valid, error_message)
+    """
+    # New format (2007-04 onwards): YYMM.NNNNN or YYMM.NNNNNvN
+    if re.match(r'^\d{4}\.\d{4,5}(v\d+)?$', arxiv_id):
+        return True, ""
+
+    # Old format (before 2007-04): category/YYMMNNN or category/YYMMNNNvN
+    # e.g., hep-th/9901001, quant-ph/0108118
+    if re.match(r'^[a-z-]+/\d{7}(v\d+)?$', arxiv_id):
+        return True, ""
+
+    # Bare number (likely old format without category) - this is invalid
+    if re.match(r'^\d{7}(v\d+)?$', arxiv_id):
+        return False, f"Old arXiv ID '{arxiv_id}' requires category prefix (e.g., 'quant-ph/{arxiv_id}')"
+
+    return False, f"Invalid arXiv ID format: {arxiv_id}"
+
+
 def fetch_metadata(arxiv_id: str) -> Paper:
     """
     Fetch metadata from arXiv API
@@ -181,3 +207,49 @@ def validate_markdown(markdown: str) -> tuple[bool, str]:
         return False, f"Text content too short ({len(text_only)} chars, min {config.MIN_TEXT_LENGTH})"
 
     return True, ""
+
+
+def fetch_abstract_page(arxiv_id: str) -> str:
+    """
+    Fetch and convert arXiv abstract page as fallback content
+
+    Args:
+        arxiv_id: arXiv ID
+
+    Returns:
+        str: Markdown formatted abstract page content
+    """
+    url = f"https://arxiv.org/abs/{arxiv_id}"
+    response = requests.get(url, timeout=30)
+    response.raise_for_status()
+
+    soup = BeautifulSoup(response.text, "lxml")
+
+    # Extract structured content
+    title = soup.find("h1", class_="title")
+    title_text = title.get_text(strip=True).replace("Title:", "").strip() if title else ""
+
+    authors = soup.find("div", class_="authors")
+    authors_text = authors.get_text(strip=True).replace("Authors:", "").strip() if authors else ""
+
+    abstract = soup.find("blockquote", class_="abstract")
+    abstract_text = abstract.get_text(strip=True).replace("Abstract:", "").strip() if abstract else ""
+
+    # Build markdown
+    lines = [
+        f"# {title_text}",
+        "",
+        f"**arXiv:** {arxiv_id}",
+        "",
+        f"**Authors:** {authors_text}",
+        "",
+        "## Abstract",
+        "",
+        abstract_text,
+        "",
+        "---",
+        "",
+        "*Note: Full paper content not available. Only abstract was fetched.*",
+    ]
+
+    return "\n".join(lines)

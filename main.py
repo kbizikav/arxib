@@ -27,6 +27,12 @@ def fetch_and_save_paper(arxiv_id: str, force: bool = False, cited_by: dict = No
     Returns:
         bool: Success or failure
     """
+    # Validate arXiv ID format
+    is_valid, error_msg = ingest.validate_arxiv_id(arxiv_id)
+    if not is_valid:
+        print(f"  Error: {error_msg}")
+        return False
+
     # Skip if already ingested
     if storage.is_ingested(arxiv_id) and not force:
         print(f"  Already ingested: {arxiv_id}")
@@ -37,9 +43,13 @@ def fetch_and_save_paper(arxiv_id: str, force: bool = False, cited_by: dict = No
     except StopIteration:
         print(f"  Error: Paper not found on arXiv: {arxiv_id}")
         return False
+    except Exception as e:
+        print(f"  Error: Failed to fetch metadata: {e}")
+        return False
 
     html_result = None
     markdown = None
+    content_source = None
     try:
         html_result = ingest.fetch_html(arxiv_id)
         markdown = ingest.convert_to_markdown(html_result.html)
@@ -47,11 +57,23 @@ def fetch_and_save_paper(arxiv_id: str, force: bool = False, cited_by: dict = No
         is_valid, error_msg = ingest.validate_markdown(markdown)
         if not is_valid:
             print(f"  Warning: Invalid Markdown content ({error_msg})")
-            markdown = None  # Don't save
+            markdown = None  # Try fallback
         else:
-            print(f"  HTML: {html_result.source}")
+            content_source = f"HTML ({html_result.source})"
     except Exception as e:
         print(f"  Warning: Failed to fetch HTML: {e}")
+
+    # Fallback: fetch abstract page if HTML failed
+    if markdown is None:
+        try:
+            markdown = ingest.fetch_abstract_page(arxiv_id)
+            content_source = "abstract"
+            print(f"  Fallback: Using abstract page")
+        except Exception as e:
+            print(f"  Warning: Fallback also failed: {e}")
+
+    if content_source:
+        print(f"  Content: {content_source}")
 
     metadata = {
         "arxiv_id": paper.arxiv_id,
@@ -63,6 +85,7 @@ def fetch_and_save_paper(arxiv_id: str, force: bool = False, cited_by: dict = No
         "arxiv_url": f"https://arxiv.org/abs/{paper.arxiv_id}",
         "html_url": html_result.url if html_result else None,
         "html_source": html_result.source if html_result else None,
+        "content_source": content_source,
     }
 
     # Add citation source info if ingested as important citation
@@ -130,6 +153,8 @@ def cmd_ingest(args):
         to_ingest = [c for c in important if c.get("arxiv_id")]
         if to_ingest:
             print(f"\n[Step 3] Ingesting {len(to_ingest)} important papers...")
+            success_count = 0
+            failed_ids = []
             for i, citation in enumerate(to_ingest, 1):
                 cite_arxiv_id = citation["arxiv_id"]
                 print(f"\n  [{i}/{len(to_ingest)}] {cite_arxiv_id}")
@@ -140,11 +165,23 @@ def cmd_ingest(args):
                     "arxiv_id": arxiv_id,
                     "reason": citation["reason"],
                 }
-                fetch_and_save_paper(cite_arxiv_id, args.force, cited_by=cited_by)
+                try:
+                    if fetch_and_save_paper(cite_arxiv_id, args.force, cited_by=cited_by):
+                        success_count += 1
+                    else:
+                        failed_ids.append(cite_arxiv_id)
+                except Exception as e:
+                    print(f"    Error: {e}")
+                    failed_ids.append(cite_arxiv_id)
 
                 # Rate limit protection
                 if i < len(to_ingest):
                     sleep(config.ARXIV_API_DELAY)
+
+            # Summary
+            if failed_ids:
+                print(f"\n  Summary: {success_count}/{len(to_ingest)} papers ingested")
+                print(f"  Failed: {', '.join(failed_ids)}")
         else:
             print(f"\n[Step 3] No important papers with arXiv ID to ingest")
     else:
