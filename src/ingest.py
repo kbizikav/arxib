@@ -12,8 +12,7 @@ from markdownify import markdownify as md
 from dataclasses import dataclass
 from datetime import datetime
 
-# arXiv API rate limit (3 seconds recommended)
-ARXIV_API_DELAY = 3.0
+from . import config
 
 
 @dataclass
@@ -162,10 +161,6 @@ def convert_to_markdown(html: str) -> str:
     return markdown.strip()
 
 
-# Markdown validation settings
-MIN_TEXT_LENGTH = 1000  # Minimum 1000 characters of text content
-
-
 def validate_markdown(markdown: str) -> tuple[bool, str]:
     """
     Validate if Markdown content is valid
@@ -182,7 +177,7 @@ def validate_markdown(markdown: str) -> tuple[bool, str]:
     text_only = re.sub(r'[#*_`~\[\](){}|>-]', '', text_only)  # Remove markdown symbols
     text_only = re.sub(r'\s+', ' ', text_only).strip()  # Normalize whitespace
 
-    if len(text_only) < MIN_TEXT_LENGTH:
-        return False, f"Text content too short ({len(text_only)} chars, min {MIN_TEXT_LENGTH})"
+    if len(text_only) < config.MIN_TEXT_LENGTH:
+        return False, f"Text content too short ({len(text_only)} chars, min {config.MIN_TEXT_LENGTH})"
 
     return True, ""

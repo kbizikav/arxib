@@ -144,7 +144,7 @@ def cmd_ingest(args):
 
                 # Rate limit protection
                 if i < len(to_ingest):
-                    sleep(ingest.ARXIV_API_DELAY)
+                    sleep(config.ARXIV_API_DELAY)
         else:
             print(f"\n[Step 3] No important papers with arXiv ID to ingest")
     else:
