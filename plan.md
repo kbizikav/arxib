@@ -1,98 +1,98 @@
-## 目的
+## Purpose
 
-arXiv論文リンクを入力として、論文の取り込み・関連文献（重要先行研究）の追跡・自然言語での質問応答/研究アイデア生成までを、AIエージェントで一連に扱えるようにする。
-その際、巨大コンテキストのLLM（例: Gemini Flash）を活用して以下を実現する:
+Given an arXiv paper link as input, enable an AI agent to handle the entire pipeline of paper ingestion, related literature (important prior works) tracking, and natural language question answering/research idea generation.
+By leveraging large-context LLMs (e.g., Gemini Flash), the following goals are achieved:
 
-- 重要先行研究の選別の精度向上
-- 保存HTMLのレイアウト崩れの自動修正（可読性の改善）
-
----
-
-## 使用技術
-
-- 実装言語: **Python**
-- 運用:
-  - 重要先行研究の選別、およびHTMLレイアウト修正には **Gemini Flash 等の巨大コンテキストLLM** を利用
-  - **質問応答（5）・研究アイデア提案（6）については Claude Code を利用し、thinking effort を高め（深い推論・検討を前提）で運用する**
+- Improved accuracy in selecting important prior works
+- Automatic correction of layout issues in saved HTML (improved readability)
 
 ---
 
-## 入力
+## Technologies Used
 
-- arXiv論文URL（例: `https://arxiv.org/abs/XXXX.XXXXX`）
-- 自然言語の質問（論文内容への質問、比較、研究アイデア要求など）
-- （任意）引用追跡の設定：重要引用の件数、再帰深さなど
-- （任意）HTML修正の品質設定：軽微修正/強修正、修正の許容範囲など
-
----
-
-## 出力
-
-- 論文本文の保存データ（HTMLを正本として保存、必要に応じて「修正後HTML」も保存）
-- 論文メタデータ（タイトル、著者、arXiv ID、取得日時、元URLなど）を機械可読形式で保存
-- 参考文献（引用一覧）を機械可読形式で保存
-- 重要引用として取り込んだ論文については、ローカル保存先へのリンク（相互参照）を付与
-- 質問に対する回答（論文文脈に基づく）と、研究アイデア提案
+- Implementation language: **Python**
+- Operations:
+  - Use **Gemini Flash or other large-context LLMs** for selecting important prior works and HTML layout correction
+  - **For question answering (5) and research idea proposals (6), use Claude Code with high thinking effort (deep reasoning and consideration)**
 
 ---
 
-## 機能要件
+## Input
 
-### 1. 論文取り込み（Ingest）
-
-- arXiv URLから論文を取得し、ローカルに保存する。
-- HTMLを正本として保存する（原文参照可能性と後処理の柔軟性を優先）。
-- 検索・QA用として本文テキストを抽出して保存する。
-
-### 2. 保存HTMLのレイアウト修正（LLM-assisted HTML Cleanup）
-
-- 取得したHTMLについて、巨大コンテキストLLM（例: Gemini Flash）を用いて可読性向上のための修正を行う。
-- 修正対象は「表示の崩れ・余計な要素・段落/見出し構造の乱れ・数式/図表周りの崩れ」等のレイアウト品質とする。
-- 修正後HTMLは、以下の条件を満たすこと:
-  - 内容の改変をしない（文言の書き換え・要約・追加説明は禁止）
-  - 構造と装飾の修正に限定する（タグ補正、見出し階層、改行、不要要素除去、CSS適用など）
-  - 参照元URLや識別情報は保持する
-
-### 3. 引用情報抽出（References）
-
-- 論文から参考文献（References）を抽出し、機械可読形式で保存する。
-- 各参考文献について、可能な限り arXiv ID/DOI/URL/タイトル等を特定して記録する。
-- 抽出が不完全でも処理全体が止まらない（取れた分だけ保存する）。
-
-### 4. 重要先行研究の選別（LLM-based Important Citation Selection）
-
-- 参考文献の中から「重要そうな先行研究」を選別する際、Gemini Flash 等のLLMを利用する。
-- LLMへの入力は、少なくとも以下を含む:
-  - 対象論文の概要（タイトル/要旨/Intro/Related Work等の主要部分）
-  - 参考文献リスト（可能なら本文中での引用状況も）
-
-- LLMの出力は、少なくとも以下を含む:
-  - 重要引用の候補リスト（上位N件）
-  - 各候補の重要理由（例: 手法の基盤、評価指標の由来、仮定、定義、代表的先行研究など）
-  - 可能なら「この論文のどの主張と関係するか」の対応付け
-
-- 選別結果に基づき、選ばれた引用論文について取り込み(1)を行う。
-- 取り込み済み論文同士は、ローカル保存先へのリンクで相互参照できるようにする。
-
-### 5. 自然言語質問応答（QA）
-
-- ユーザーの自然言語質問に対し、取り込んだ論文（単体または複数）の文脈を踏まえて回答する。
-- 回答は、参照した論文・箇所を辿れる形で根拠を示す（最低限、参照論文IDと該当セクション/断片の提示）。
-- **本機能は Claude Code を利用し、thinking effort を高め（深い推論・検討を前提）で運用する。**
-
-### 6. 研究アイデア提案（Ideation）
-
-- 論文の前提・制約・未解決点を踏まえた研究アイデアを提案できる。
-- アイデアは具体性を持つ（仮説、差分、新規性、検証計画、リスク等）。
-- **本機能は Claude Code を利用し、thinking effort を高め（深い推論・検討を前提）で運用する。**
+- arXiv paper URL (e.g., `https://arxiv.org/abs/XXXX.XXXXX`)
+- Natural language questions (questions about paper content, comparisons, research idea requests, etc.)
+- (Optional) Citation tracking settings: number of important citations, recursion depth, etc.
+- (Optional) HTML correction quality settings: minor/major corrections, correction tolerance, etc.
 
 ---
 
-## 非機能要件（品質・堅牢性）
+## Output
 
-- 最小構成で稼働: HTML保存 + LLM補助（HTML修正/重要引用選別） + テキスト抽出 + QA が最低限動く。
-- 堅牢性:
-  - HTML修正LLMが失敗した場合は「原本HTMLのみ保存」で継続する。
-  - 重要引用選別LLMが失敗した場合は「ルールベース（引用回数等）で暫定選別」して継続できる。
+- Saved paper content data (HTML as the authoritative source, with "corrected HTML" saved as needed)
+- Paper metadata (title, authors, arXiv ID, acquisition timestamp, source URL, etc.) saved in machine-readable format
+- References (citation list) saved in machine-readable format
+- For papers ingested as important citations, links to local storage (cross-references) are added
+- Answers to questions (based on paper context) and research idea proposals
 
-- 再現性: 同じarXiv IDに対して同一の保存先・管理体系で処理できる。
+---
+
+## Functional Requirements
+
+### 1. Paper Ingestion (Ingest)
+
+- Retrieve papers from arXiv URL and save locally.
+- Save HTML as the authoritative source (prioritizing original reference accessibility and post-processing flexibility).
+- Extract and save body text for search and QA purposes.
+
+### 2. Saved HTML Layout Correction (LLM-assisted HTML Cleanup)
+
+- Use large-context LLMs (e.g., Gemini Flash) to improve readability of retrieved HTML.
+- Correction targets include "display issues, unnecessary elements, paragraph/heading structure problems, formula/table display issues" and other layout quality concerns.
+- Corrected HTML must satisfy the following conditions:
+  - No content alteration (rewording, summarization, or additional explanations are prohibited)
+  - Limited to structure and decoration corrections (tag corrections, heading hierarchy, line breaks, removal of unnecessary elements, CSS application, etc.)
+  - Preserve source URL and identification information
+
+### 3. Reference Extraction (References)
+
+- Extract references from the paper and save in machine-readable format.
+- For each reference, identify and record arXiv ID/DOI/URL/title as much as possible.
+- Continue processing even if extraction is incomplete (save whatever can be extracted).
+
+### 4. Important Prior Work Selection (LLM-based Important Citation Selection)
+
+- Use Gemini Flash or other LLMs to select "seemingly important prior works" from references.
+- Input to LLM should include at least:
+  - Paper overview (title/abstract/Intro/Related Work and other key sections)
+  - Reference list (with in-text citation context if possible)
+
+- LLM output should include at least:
+  - List of important citation candidates (top N items)
+  - Importance reason for each candidate (e.g., methodological foundation, evaluation metric source, assumptions, definitions, representative prior works, etc.)
+  - If possible, correspondence to "which claims in this paper are related"
+
+- Based on selection results, ingest (1) the selected citation papers.
+- Enable cross-referencing between ingested papers via links to local storage.
+
+### 5. Natural Language Question Answering (QA)
+
+- Answer user's natural language questions based on the context of ingested papers (single or multiple).
+- Answers should show evidence in a traceable format (at minimum, provide referenced paper ID and relevant section/excerpt).
+- **This function uses Claude Code with high thinking effort (deep reasoning and consideration).**
+
+### 6. Research Idea Proposal (Ideation)
+
+- Propose research ideas based on paper assumptions, constraints, and open problems.
+- Ideas should be concrete (hypothesis, differences, novelty, verification plan, risks, etc.).
+- **This function uses Claude Code with high thinking effort (deep reasoning and consideration).**
+
+---
+
+## Non-Functional Requirements (Quality & Robustness)
+
+- Minimum viable configuration: HTML storage + LLM assistance (HTML correction/important citation selection) + text extraction + QA should work at minimum.
+- Robustness:
+  - If HTML correction LLM fails, continue with "original HTML only" storage.
+  - If important citation selection LLM fails, continue with "rule-based (citation count, etc.) provisional selection."
+
+- Reproducibility: Same arXiv ID should be processed with the same storage location and management system.

@@ -1,29 +1,29 @@
-# 詳細設計書: arXiv論文管理・分析システム
+# Detailed Design Document: arXiv Paper Management & Analysis System
 
-## 調査結果サマリ
+## Investigation Summary
 
-### 利用可能なツール・API
+### Available Tools & APIs
 
-| 用途 | ツール/API | 備考 |
-|------|-----------|------|
-| arXivメタデータ取得 | [arxiv.py](https://github.com/lukasschwab/arxiv.py) v2.4.0 | Python公式ラッパー。メタデータ・PDF・ソースダウンロード対応 |
-| HTML版論文取得 | arXiv公式HTML + ar5iv | 1. `arxiv.org/html/{id}` (公式、新しい論文向け) 2. `ar5iv.labs.arxiv.org/html/{id}` (フォールバック) |
-| 参考文献・引用取得 | [Semantic Scholar API](https://api.semanticscholar.org/api-docs/) | arXiv APIは参考文献を提供しないためこちらを使用 |
-| HTML解析 | [BeautifulSoup](https://www.crummy.com/software/BeautifulSoup/bs4/doc/) + lxml | テキスト抽出に使用 |
-| LLM (巨大コンテキスト) | [Google GenAI SDK](https://github.com/googleapis/python-genai) | Gemini Flash: 100万トークン対応 |
+| Purpose | Tool/API | Notes |
+|---------|----------|-------|
+| arXiv metadata retrieval | [arxiv.py](https://github.com/lukasschwab/arxiv.py) v2.4.0 | Official Python wrapper. Supports metadata, PDF, and source download |
+| HTML paper retrieval | arXiv official HTML + ar5iv | 1. `arxiv.org/html/{id}` (official, for newer papers) 2. `ar5iv.labs.arxiv.org/html/{id}` (fallback) |
+| Reference/citation retrieval | [Semantic Scholar API](https://api.semanticscholar.org/api-docs/) | arXiv API doesn't provide references, so this is used instead |
+| HTML parsing | [BeautifulSoup](https://www.crummy.com/software/BeautifulSoup/bs4/doc/) + lxml | Used for text extraction |
+| LLM (large context) | [Google GenAI SDK](https://github.com/googleapis/python-genai) | Gemini Flash: 1 million tokens supported |
 
-### 重要な制約
+### Important Constraints
 
-- **arXiv APIは参考文献情報を提供しない** → Semantic Scholar APIを使用する必要あり
-- **HTML版の可用性**:
-  - arXiv公式HTML (`arxiv.org/html/`) - 2023年12月以降の新しい論文に対応、バックフィル進行中
-  - ar5iv (`ar5iv.labs.arxiv.org/html/`) - 2025年12月までのスナップショット、約25%に変換エラー
-  - 両方失敗する論文も存在する
-- **Semantic Scholar APIのレート制限** → 認証なしで1000 req/s（共有）、API keyで1 req/s（専用）
+- **arXiv API does not provide reference information** → Need to use Semantic Scholar API
+- **HTML version availability**:
+  - arXiv official HTML (`arxiv.org/html/`) - Supports papers from December 2023 onwards, backfill in progress
+  - ar5iv (`ar5iv.labs.arxiv.org/html/`) - Snapshot until December 2025, about 25% have conversion errors
+  - Some papers fail on both sources
+- **Semantic Scholar API rate limits** → 1000 req/s (shared) without auth, 1 req/s (dedicated) with API key
 
 ---
 
-## アーキテクチャ
+## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -34,13 +34,13 @@
         ▼                       ▼                       ▼
 ┌───────────────┐    ┌───────────────────┐    ┌───────────────────┐
 │   ingest.py   │    │   references.py   │    │ citation_select.py│
-│ (論文取り込み) │    │ (参考文献抽出)     │    │ (重要引用選別)     │
+│ (Paper Ingest)│    │ (Ref Extraction)  │    │ (Citation Select) │
 └───────────────┘    └───────────────────┘    └───────────────────┘
         │                       │                       │
         ▼                       ▼                       ▼
 ┌───────────────────────────────────────────────────────────────┐
 │                        storage.py                              │
-│              (ローカルファイル保存・メタデータ管理)               │
+│              (Local File Storage & Metadata Management)        │
 └───────────────────────────────────────────────────────────────┘
         │
         ▼
@@ -52,27 +52,27 @@
 
 ---
 
-## ディレクトリ構造
+## Directory Structure
 
 ```
 papers-bot/
 ├── src/
 │   ├── __init__.py
-│   ├── ingest.py           # 論文取り込み
-│   ├── references.py       # 参考文献抽出 (Semantic Scholar API)
-│   ├── citation_select.py  # 重要引用選別 (Gemini Flash)
-│   ├── storage.py          # ストレージ管理
-│   └── config.py           # 設定・定数
+│   ├── ingest.py           # Paper ingestion
+│   ├── references.py       # Reference extraction (Semantic Scholar API)
+│   ├── citation_select.py  # Important citation selection (Gemini Flash)
+│   ├── storage.py          # Storage management
+│   └── config.py           # Configuration & constants
 ├── data/
-│   └── papers/             # 論文保存先 (gitignore)
+│   └── papers/             # Paper storage (gitignore)
 ├── requirements.txt
-├── main.py                 # CLIエントリポイント
+├── main.py                 # CLI entry point
 └── .env                    # API keys (gitignore)
 ```
 
 ---
 
-## データモデル
+## Data Model
 
 ### metadata.json
 ```json
@@ -102,7 +102,7 @@ papers-bot/
       "authors": ["..."],
       "year": 2023,
       "is_important": true,
-      "importance_reason": "手法の基盤となる論文"
+      "importance_reason": "Foundational paper for the method"
     }
   ],
   "extracted_at": "2025-01-20T12:00:00Z"
@@ -111,15 +111,15 @@ papers-bot/
 
 ---
 
-## モジュール詳細設計
+## Module Detailed Design
 
-### 1. ingest.py - 論文取り込み
+### 1. ingest.py - Paper Ingestion
 
 ```python
 """
-論文取り込みモジュール
+Paper Ingestion Module
 
-依存: arxiv, requests, beautifulsoup4, lxml
+Dependencies: arxiv, requests, beautifulsoup4, lxml
 """
 
 import re
@@ -130,7 +130,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from time import sleep
 
-# arXiv APIのレート制限対策（3秒推奨）
+# arXiv API rate limit countermeasure (3 seconds recommended)
 ARXIV_API_DELAY = 3.0
 
 @dataclass
@@ -144,52 +144,52 @@ class Paper:
 
 def parse_arxiv_id(input_str: str) -> str:
     """
-    様々な形式のarXiv ID入力を正規化
+    Normalize various arXiv ID input formats
 
-    対応形式:
+    Supported formats:
         - 2401.12345
         - 2401.12345v1
         - https://arxiv.org/abs/2401.12345
         - https://arxiv.org/html/2401.12345v1
         - arXiv:2401.12345
-        - hep-th/9901001 (古い形式)
+        - hep-th/9901001 (old format)
 
     Returns:
-        str: 正規化されたarXiv ID (例: "2401.12345v1", "hep-th/9901001")
+        str: Normalized arXiv ID (e.g., "2401.12345v1", "hep-th/9901001")
     """
     s = input_str.strip()
 
-    # URL形式: https://arxiv.org/abs/... or https://arxiv.org/html/...
+    # URL format: https://arxiv.org/abs/... or https://arxiv.org/html/...
     url_match = re.search(r'arxiv\.org/(?:abs|html|pdf)/(.+?)(?:\.pdf)?$', s)
     if url_match:
         return url_match.group(1)
 
-    # arXiv:プレフィックス形式
+    # arXiv: prefix format
     if s.lower().startswith('arxiv:'):
         return s[6:]
 
-    # そのまま返す (bare ID または 古い形式)
+    # Return as-is (bare ID or old format)
     return s
 
 def fetch_metadata(arxiv_id: str) -> Paper:
     """
-    arXiv APIからメタデータを取得
+    Fetch metadata from arXiv API
 
     Args:
-        arxiv_id: arXiv ID (例: "2401.12345" または "2401.12345v1")
+        arxiv_id: arXiv ID (e.g., "2401.12345" or "2401.12345v1")
 
     Returns:
-        Paper: 論文メタデータ
+        Paper: Paper metadata
 
     Raises:
-        StopIteration: 論文が見つからない場合
+        StopIteration: When paper is not found
     """
     client = arxiv.Client()
     search = arxiv.Search(id_list=[arxiv_id])
     result = next(client.results(search))
 
     return Paper(
-        arxiv_id=result.entry_id.split("/")[-1],  # URLからID抽出
+        arxiv_id=result.entry_id.split("/")[-1],  # Extract ID from URL
         title=result.title,
         authors=[a.name for a in result.authors],
         abstract=result.summary,
@@ -205,19 +205,19 @@ class HtmlResult:
 
 def fetch_html(arxiv_id: str) -> HtmlResult:
     """
-    HTML版論文を取得（arXiv公式 → ar5iv の順で試行）
+    Fetch HTML version of paper (try arXiv official → ar5iv in order)
 
     Args:
         arxiv_id: arXiv ID
 
     Returns:
-        HtmlResult: HTML文字列とソース情報
+        HtmlResult: HTML string and source information
 
     Raises:
-        Exception: 両方のソースで取得失敗時
+        Exception: When fetch fails from all sources
     """
-    # バージョン付きIDをそのまま使用（arXiv公式はバージョン対応）
-    # ar5ivはバージョンなしのみ対応
+    # Use versioned ID as-is (arXiv official supports versions)
+    # ar5iv only supports versionless
 
     sources = [
         ("arxiv", f"https://arxiv.org/html/{arxiv_id}"),
@@ -237,34 +237,34 @@ def fetch_html(arxiv_id: str) -> HtmlResult:
 
 def extract_text(html: str) -> str:
     """
-    HTMLから本文テキストを抽出
+    Extract body text from HTML
 
     Args:
-        html: HTML文字列
+        html: HTML string
 
     Returns:
-        str: 抽出されたプレーンテキスト
+        str: Extracted plain text
     """
     soup = BeautifulSoup(html, "lxml")
 
-    # 不要な要素を除去
+    # Remove unnecessary elements
     for tag in soup(["script", "style", "nav", "header", "footer"]):
         tag.decompose()
 
-    # テキスト抽出
+    # Extract text
     text = soup.get_text(separator="\n", strip=True)
     return text
 ```
 
-### 2. references.py - 参考文献抽出
+### 2. references.py - Reference Extraction
 
 ```python
 """
-参考文献抽出モジュール
+Reference Extraction Module
 
-依存: requests
+Dependencies: requests
 API: Semantic Scholar Academic Graph API
-ドキュメント: https://api.semanticscholar.org/api-docs/
+Documentation: https://api.semanticscholar.org/api-docs/
 """
 
 import requests
@@ -273,8 +273,8 @@ from time import sleep
 
 BASE_URL = "https://api.semanticscholar.org/graph/v1"
 
-# Semantic Scholar APIのレート制限対策
-S2_API_DELAY = 1.0  # 認証なしの場合は控えめに
+# Semantic Scholar API rate limit countermeasure
+S2_API_DELAY = 1.0  # Conservative for unauthenticated requests
 
 @dataclass
 class Reference:
@@ -286,13 +286,13 @@ class Reference:
 
 def get_paper_id(arxiv_id: str) -> str | None:
     """
-    arXiv IDからSemantic Scholar Paper IDを取得
+    Get Semantic Scholar Paper ID from arXiv ID
 
     Args:
         arxiv_id: arXiv ID
 
     Returns:
-        str | None: Semantic Scholar Paper ID、見つからない場合はNone
+        str | None: Semantic Scholar Paper ID, None if not found
     """
     url = f"{BASE_URL}/paper/arXiv:{arxiv_id}"
     params = {"fields": "paperId"}
@@ -306,14 +306,14 @@ def get_paper_id(arxiv_id: str) -> str | None:
 
 def fetch_references(paper_id: str, limit: int = 100) -> list[Reference]:
     """
-    Semantic Scholar APIから参考文献を取得
+    Fetch references from Semantic Scholar API
 
     Args:
         paper_id: Semantic Scholar Paper ID
-        limit: 取得件数上限
+        limit: Maximum number of items to fetch
 
     Returns:
-        list[Reference]: 参考文献リスト
+        list[Reference]: List of references
     """
     url = f"{BASE_URL}/paper/{paper_id}/references"
     params = {
@@ -342,13 +342,13 @@ def fetch_references(paper_id: str, limit: int = 100) -> list[Reference]:
     return references
 ```
 
-### 3. citation_select.py - 重要引用選別
+### 3. citation_select.py - Important Citation Selection
 
 ```python
 """
-重要引用選別モジュール
+Important Citation Selection Module
 
-依存: google-genai
+Dependencies: google-genai
 """
 
 from google import genai
@@ -361,28 +361,28 @@ class ImportantCitation:
     arxiv_id: str | None
     reason: str
 
-PROMPT_TEMPLATE = """以下の論文情報と参考文献リストを分析し、最も重要な先行研究を{n}件選んでください。
+PROMPT_TEMPLATE = """Analyze the following paper information and reference list, and select the {n} most important prior works.
 
-# 対象論文
-タイトル: {title}
-要旨: {abstract}
+# Target Paper
+Title: {title}
+Abstract: {abstract}
 
-# 参考文献リスト
+# Reference List
 {references}
 
-# 出力形式
-以下のJSON形式で出力してください。説明文は日本語で書いてください。
+# Output Format
+Please output in the following JSON format. Write explanations in English.
 ```json
 [
   {{
-    "title": "論文タイトル",
-    "arxiv_id": "arXiv ID (あれば)",
-    "reason": "重要な理由（手法の基盤、評価指標の出典、重要な定義など）"
+    "title": "Paper title",
+    "arxiv_id": "arXiv ID (if available)",
+    "reason": "Importance reason (methodological foundation, evaluation metric source, important definition, etc.)"
   }}
 ]
 ```
 
-重要な先行研究のみをJSON形式で出力してください。"""
+Output only the important prior works in JSON format."""
 
 def select_important_citations(
     title: str,
@@ -392,21 +392,21 @@ def select_important_citations(
     api_key: str = None,
 ) -> list[ImportantCitation]:
     """
-    Gemini Flashを使用して重要な引用を選別
+    Select important citations using Gemini Flash
 
     Args:
-        title: 論文タイトル
-        abstract: 論文要旨
-        references: 参考文献リスト
-        n: 選別する件数
+        title: Paper title
+        abstract: Paper abstract
+        references: List of references
+        n: Number of citations to select
         api_key: Gemini API key
 
     Returns:
-        list[ImportantCitation]: 重要引用リスト
+        list[ImportantCitation]: List of important citations
     """
     client = genai.Client(api_key=api_key)
 
-    # 参考文献をテキスト化
+    # Convert references to text
     refs_text = "\n".join([
         f"- {r.get('title', '')} ({r.get('year', 'N/A')}) [arXiv:{r.get('arxiv_id', 'N/A')}]"
         for r in references
@@ -424,7 +424,7 @@ def select_important_citations(
         contents=prompt,
     )
 
-    # JSONを抽出してパース
+    # Extract and parse JSON
     text = response.text
     json_start = text.find("[")
     json_end = text.rfind("]") + 1
@@ -443,11 +443,11 @@ def select_important_citations(
     ]
 ```
 
-### 4. storage.py - ストレージ管理
+### 4. storage.py - Storage Management
 
 ```python
 """
-ストレージ管理モジュール
+Storage Management Module
 """
 
 import re
@@ -459,27 +459,27 @@ DATA_DIR = Path("data/papers")
 
 def normalize_id_for_path(arxiv_id: str) -> str:
     """
-    arXiv IDをファイルシステム用に正規化
+    Normalize arXiv ID for filesystem
 
-    - バージョン番号を除去
-    - スラッシュをアンダースコアに置換 (古い形式: hep-th/9901001 → hep-th_9901001)
+    - Remove version number
+    - Replace slash with underscore (old format: hep-th/9901001 → hep-th_9901001)
     """
-    # バージョン番号を除去 (新形式のみ。古い形式にはvが含まれない想定)
+    # Remove version number (new format only. Old format doesn't contain v)
     if re.match(r'^\d{4}\.\d+', arxiv_id):
         base_id = arxiv_id.split("v")[0]
     else:
         base_id = arxiv_id
 
-    # スラッシュをアンダースコアに置換
+    # Replace slash with underscore
     return base_id.replace("/", "_")
 
 def get_paper_dir(arxiv_id: str) -> Path:
-    """論文のディレクトリパスを取得"""
+    """Get paper directory path"""
     safe_id = normalize_id_for_path(arxiv_id)
     return DATA_DIR / safe_id
 
 def save_metadata(arxiv_id: str, metadata: dict) -> Path:
-    """メタデータをJSONとして保存"""
+    """Save metadata as JSON"""
     paper_dir = get_paper_dir(arxiv_id)
     paper_dir.mkdir(parents=True, exist_ok=True)
 
@@ -489,7 +489,7 @@ def save_metadata(arxiv_id: str, metadata: dict) -> Path:
     return path
 
 def save_html(arxiv_id: str, html: str) -> Path:
-    """HTMLを保存"""
+    """Save HTML"""
     paper_dir = get_paper_dir(arxiv_id)
     paper_dir.mkdir(parents=True, exist_ok=True)
 
@@ -498,7 +498,7 @@ def save_html(arxiv_id: str, html: str) -> Path:
     return path
 
 def save_text(arxiv_id: str, text: str) -> Path:
-    """抽出テキストを保存"""
+    """Save extracted text"""
     paper_dir = get_paper_dir(arxiv_id)
     paper_dir.mkdir(parents=True, exist_ok=True)
 
@@ -507,7 +507,7 @@ def save_text(arxiv_id: str, text: str) -> Path:
     return path
 
 def save_references(arxiv_id: str, references: list[dict], important: list[dict] = None) -> Path:
-    """参考文献を保存"""
+    """Save references"""
     paper_dir = get_paper_dir(arxiv_id)
     paper_dir.mkdir(parents=True, exist_ok=True)
 
@@ -523,44 +523,44 @@ def save_references(arxiv_id: str, references: list[dict], important: list[dict]
     return path
 
 def load_metadata(arxiv_id: str) -> dict | None:
-    """メタデータを読み込み"""
+    """Load metadata"""
     path = get_paper_dir(arxiv_id) / "metadata.json"
     if not path.exists():
         return None
     return json.loads(path.read_text())
 
 def is_ingested(arxiv_id: str) -> bool:
-    """論文が取り込み済みかどうか"""
+    """Check if paper is already ingested"""
     return (get_paper_dir(arxiv_id) / "metadata.json").exists()
 ```
 
-### 5. config.py - 設定
+### 5. config.py - Configuration
 
 ```python
 """
-設定モジュール
+Configuration Module
 """
 
 import os
 from pathlib import Path
 
-# API Keys (環境変数から取得)
+# API Keys (from environment variables)
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 SEMANTIC_SCHOLAR_API_KEY = os.getenv("SEMANTIC_SCHOLAR_API_KEY")  # optional
 
-# データ保存先
+# Data storage location
 DATA_DIR = Path(os.getenv("PAPERS_DATA_DIR", "data/papers"))
 
-# デフォルト設定
+# Default settings
 DEFAULT_IMPORTANT_CITATIONS_COUNT = 5
 DEFAULT_MAX_REFERENCES = 100
 ```
 
-### 6. main.py - CLIエントリポイント
+### 6. main.py - CLI Entry Point
 
 ```python
 """
-CLI エントリポイント
+CLI Entry Point
 """
 
 import argparse
@@ -568,10 +568,10 @@ import sys
 from src import ingest, references, citation_select, storage, config
 
 def cmd_ingest(args):
-    """論文を取り込む"""
+    """Ingest a paper"""
     arxiv_id = ingest.parse_arxiv_id(args.arxiv_id)
 
-    # 既に取り込み済みの場合はスキップ
+    # Skip if already ingested
     if storage.is_ingested(arxiv_id) and not args.force:
         print(f"Already ingested: {arxiv_id}")
         return
@@ -611,7 +611,7 @@ def cmd_ingest(args):
     print(f"Done: {paper.title}")
 
 def cmd_refs(args):
-    """参考文献を抽出"""
+    """Extract references"""
     arxiv_id = ingest.parse_arxiv_id(args.arxiv_id)
 
     print(f"Getting Semantic Scholar paper ID for {arxiv_id}...")
@@ -637,7 +637,7 @@ def cmd_refs(args):
         for r in refs
     ]
 
-    # 重要引用選別
+    # Important citation selection
     important = None
     if args.select_important and config.GEMINI_API_KEY:
         print(f"Selecting important citations with Gemini...")
@@ -663,7 +663,7 @@ def cmd_refs(args):
     print("Done")
 
 def cmd_ingest_important(args):
-    """重要引用として選別された論文を取り込む"""
+    """Ingest papers selected as important citations"""
     from time import sleep
 
     arxiv_id = ingest.parse_arxiv_id(args.arxiv_id)
@@ -689,7 +689,7 @@ def cmd_ingest_important(args):
 
         print(f"\nIngesting: {cite_arxiv_id}")
         try:
-            # ingest相当の処理
+            # ingest equivalent processing
             paper = ingest.fetch_metadata(cite_arxiv_id)
 
             html_result = None
@@ -723,31 +723,31 @@ def cmd_ingest_important(args):
         except Exception as e:
             print(f"  Error: {e}")
 
-        # レート制限対策
+        # Rate limit countermeasure
         sleep(ingest.ARXIV_API_DELAY)
 
 def main():
-    parser = argparse.ArgumentParser(description="arXiv論文管理ツール")
+    parser = argparse.ArgumentParser(description="arXiv Paper Management Tool")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    # ingest コマンド
-    p_ingest = subparsers.add_parser("ingest", help="論文を取り込む")
-    p_ingest.add_argument("arxiv_id", help="arXiv ID (例: 2401.12345)")
-    p_ingest.add_argument("-f", "--force", action="store_true", help="強制的に再取得")
+    # ingest command
+    p_ingest = subparsers.add_parser("ingest", help="Ingest a paper")
+    p_ingest.add_argument("arxiv_id", help="arXiv ID (e.g., 2401.12345)")
+    p_ingest.add_argument("-f", "--force", action="store_true", help="Force re-fetch")
     p_ingest.set_defaults(func=cmd_ingest)
 
-    # refs コマンド
-    p_refs = subparsers.add_parser("refs", help="参考文献を抽出")
+    # refs command
+    p_refs = subparsers.add_parser("refs", help="Extract references")
     p_refs.add_argument("arxiv_id", help="arXiv ID")
-    p_refs.add_argument("--limit", type=int, default=100, help="取得件数上限")
-    p_refs.add_argument("--select-important", action="store_true", help="重要引用を選別")
-    p_refs.add_argument("--top-n", type=int, default=5, help="重要引用の件数")
+    p_refs.add_argument("--limit", type=int, default=100, help="Maximum number of items to fetch")
+    p_refs.add_argument("--select-important", action="store_true", help="Select important citations")
+    p_refs.add_argument("--top-n", type=int, default=5, help="Number of important citations")
     p_refs.set_defaults(func=cmd_refs)
 
-    # ingest-important コマンド
-    p_imp = subparsers.add_parser("ingest-important", help="重要引用を取り込む")
-    p_imp.add_argument("arxiv_id", help="起点となる論文のarXiv ID")
-    p_imp.add_argument("-f", "--force", action="store_true", help="強制的に再取得")
+    # ingest-important command
+    p_imp = subparsers.add_parser("ingest-important", help="Ingest important citations")
+    p_imp.add_argument("arxiv_id", help="arXiv ID of the source paper")
+    p_imp.add_argument("-f", "--force", action="store_true", help="Force re-fetch")
     p_imp.set_defaults(func=cmd_ingest_important)
 
     args = parser.parse_args()
@@ -771,7 +771,7 @@ google-genai>=1.0.0
 
 ---
 
-## 環境変数 (.env)
+## Environment Variables (.env)
 
 ```
 GEMINI_API_KEY=your_gemini_api_key_here
@@ -780,55 +780,55 @@ SEMANTIC_SCHOLAR_API_KEY=your_key_here  # optional, for higher rate limits
 
 ---
 
-## 使用例
+## Usage Examples
 
 ```bash
-# 1. 論文を取り込む
+# 1. Ingest a paper
 python main.py ingest 2401.12345
 
-# 2. 参考文献を抽出し、重要引用を選別
+# 2. Extract references and select important citations
 python main.py refs 2401.12345 --select-important --top-n 5
 
-# 3. 重要引用として選別された論文を取り込む
+# 3. Ingest papers selected as important citations
 python main.py ingest-important 2401.12345
 
-# 4. QA・アイデア生成はClaude Codeで実行
-# data/papers/2401.12345/ 配下のファイルを読み込んでClaude Codeに質問
+# 4. QA and idea generation are done with Claude Code
+# Read files under data/papers/2401.12345/ and ask Claude Code questions
 ```
 
 ---
 
-## 設計決定事項
+## Design Decisions
 
-| 項目 | 決定 |
-|------|------|
-| arXiv ID入力形式 | 全形式対応（URL、arXiv:prefix、bare ID、古い形式） |
-| 古いID形式の保存 | `/` を `_` に置換（例: `hep-th/9901001` → `hep-th_9901001`） |
-| Semantic Scholar未登録時 | 警告を出して空のrefs.jsonを保存し続行 |
-| レート制限対策 | arXiv API: 3秒、Semantic Scholar: 1秒のsleepを挿入 |
-| テキスト抽出品質 | 数式やテーブルの劣化は許容（`get_text()`で十分） |
-
----
-
-## 削除した機能（最小構成のため）
-
-plan.mdにあった以下の機能は最小構成から除外:
-
-1. **HTMLレイアウト修正 (LLMによる)** - arXiv公式HTMLとar5ivのHTMLは既に読みやすい形式で提供されるため、追加のLLM修正は不要
-2. **相互参照リンク** - ローカルファイルシステム上のパスで十分。明示的なリンク管理は複雑化の要因
-3. **ルールベースフォールバック** - LLM失敗時のフォールバックは過度な複雑化。失敗したら再試行すれば良い
-4. **QA・アイデア生成機能の組み込み** - Claude Code自体がこの機能を担う。保存されたテキストを読み込んで質問すれば良い
-
-## HTML取得の優先順位
-
-1. **arXiv公式HTML** (`https://arxiv.org/html/{arxiv_id}`) - 2023年12月以降の論文に対応、バージョン指定可能
-2. **ar5iv** (`https://ar5iv.labs.arxiv.org/html/{arxiv_id}`) - 古い論文に対応、2025年12月までのスナップショット
-
-新しい論文はarXiv公式で取得でき、古い論文でarXiv公式にない場合はar5ivにフォールバックする設計。
+| Item | Decision |
+|------|----------|
+| arXiv ID input formats | Support all formats (URL, arXiv:prefix, bare ID, old format) |
+| Old ID format storage | Replace `/` with `_` (e.g., `hep-th/9901001` → `hep-th_9901001`) |
+| When not in Semantic Scholar | Show warning and save empty refs.json, continue |
+| Rate limit countermeasures | arXiv API: 3 second sleep, Semantic Scholar: 1 second sleep |
+| Text extraction quality | Degradation in formulas and tables is acceptable (`get_text()` is sufficient) |
 
 ---
 
-## 調査時の参考リンク
+## Removed Features (for minimum configuration)
+
+The following features from plan.md are excluded from the minimum configuration:
+
+1. **HTML Layout Correction (by LLM)** - arXiv official HTML and ar5iv HTML are already provided in readable format, additional LLM correction is unnecessary
+2. **Cross-reference Links** - Local filesystem paths are sufficient. Explicit link management adds complexity
+3. **Rule-based Fallback** - Fallback on LLM failure adds excessive complexity. Just retry if it fails
+4. **Built-in QA & Idea Generation** - Claude Code itself provides this function. Just read saved text and ask questions
+
+## HTML Retrieval Priority
+
+1. **arXiv official HTML** (`https://arxiv.org/html/{arxiv_id}`) - Supports papers from December 2023 onwards, version specification available
+2. **ar5iv** (`https://ar5iv.labs.arxiv.org/html/{arxiv_id}`) - Supports older papers, snapshot until December 2025
+
+Newer papers are retrieved from arXiv official, and for older papers not available on arXiv official, fallback to ar5iv.
+
+---
+
+## Reference Links from Investigation
 
 - [arxiv.py (PyPI)](https://pypi.org/project/arxiv/)
 - [arxiv.py (GitHub)](https://github.com/lukasschwab/arxiv.py)

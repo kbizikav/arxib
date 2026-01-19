@@ -1,59 +1,59 @@
 # papers-bot
 
-arXiv論文の取り込み・重要先行研究の自動選別・一括取り込みを行うCLIツール。
+A CLI tool for ingesting arXiv papers, automatically selecting important prior works, and batch ingestion.
 
-## クイックスタート
+## Quick Start
 
 ```bash
-# 依存パッケージをインストール
+# Install dependencies
 pip install -r requirements.txt
 
-# 環境変数を設定
+# Set environment variables
 cp .env.example .env
-# .env を編集して GEMINI_API_KEY を設定
+# Edit .env to set GEMINI_API_KEY
 
-# 論文を取り込む（重要先行研究も自動で取り込み）
+# Ingest a paper (automatically ingests important prior works)
 python main.py ingest 2401.12345
 ```
 
-## 使い方
+## Usage
 
 ```bash
 python main.py ingest <arxiv_id>
 ```
 
-これだけで以下を自動実行します：
+This single command automatically performs:
 
-1. 論文を取り込み（メタデータ・Markdown）
-2. Gemini + Google Search で参考文献から重要論文を選別・arXiv ID検索
-3. 選別された論文を一括取り込み
+1. Ingest the paper (metadata & Markdown)
+2. Select important papers from references using Gemini + Google Search, and find their arXiv IDs
+3. Batch ingest the selected papers
 
-**対応する入力形式:**
+**Supported input formats:**
 - `2401.12345` - arXiv ID
-- `2401.12345v1` - バージョン付きID
+- `2401.12345v1` - ID with version
 - `https://arxiv.org/abs/2401.12345` - URL
-- `arXiv:2401.12345` - prefix付き
-- `hep-th/9901001` - 古い形式
+- `arXiv:2401.12345` - with prefix
+- `hep-th/9901001` - old format
 
-**オプション:**
-- `--top-n N` - 選別する重要引用の数（デフォルト: 5）
-- `-f, --force` - 既存データを上書き
+**Options:**
+- `--top-n N` - Number of important citations to select (default: 5)
+- `-f, --force` - Overwrite existing data
 
-## その他のコマンド
+## Other Commands
 
 ```bash
-# 取り込み済み論文の一覧
+# List all ingested papers
 python main.py list
 ```
 
-## データ構造
+## Data Structure
 
 ```
 data/papers/
 ├── 2401.12345/
-│   ├── metadata.json   # メタデータ + 参照元情報(cited_by)
-│   ├── content.md      # 論文本文（Markdown）
-│   └── refs.json       # 重要引用
+│   ├── metadata.json   # Metadata + reference source info (cited_by)
+│   ├── content.md      # Paper content (Markdown)
+│   └── refs.json       # Important citations
 └── ...
 ```
 
@@ -67,39 +67,39 @@ data/papers/
   "abstract": "...",
   "cited_by": {
     "arxiv_id": "1706.03762",
-    "reason": "アテンションメカニズムを初めて導入した論文..."
+    "reason": "The paper that first introduced the attention mechanism..."
   }
 }
 ```
 
-## 質問応答・研究アイデア生成（Claude Code連携）
+## Question Answering & Research Idea Generation (Claude Code Integration)
 
-このリポジトリ内で Claude Code を起動すると、`CLAUDE.md` の指示に基づいて論文の検索・QA・研究アイデア生成を自律的に行えます。
+When you launch Claude Code in this repository, it can autonomously search papers, perform QA, and generate research ideas based on the instructions in `CLAUDE.md`.
 
 ```bash
-# リポジトリ内でClaude Codeを起動
+# Launch Claude Code in the repository
 cd papers-bot
 claude
 
-# 質問例
-> Transformerの論文について、self-attentionの計算量を説明して
-> 取り込み済みの論文を比較して、attention機構の発展を整理して
-> この分野で新しい研究アイデアを提案して
+# Example questions
+> Explain the computational complexity of self-attention in the Transformer paper
+> Compare the ingested papers and summarize the evolution of attention mechanisms
+> Propose new research ideas in this field
 ```
 
-Claude Code は必要に応じて：
-- `data/papers/` 内の論文を検索・参照
-- 未取り込みの論文を `python main.py ingest` で自動取得
-- 引用関係（`cited_by`, `important_citations`）を辿って関連研究を探索
+Claude Code can autonomously:
+- Search and reference papers in `data/papers/`
+- Automatically fetch non-ingested papers using `python main.py ingest`
+- Explore related research by following citation relationships (`cited_by`, `important_citations`)
 
-## 環境変数
+## Environment Variables
 
-| 変数名 | 必須 | 説明 |
-|--------|------|------|
-| `GEMINI_API_KEY` | Yes | [Google AI Studio](https://aistudio.google.com/apikey)で取得 |
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `GEMINI_API_KEY` | Yes | Obtain from [Google AI Studio](https://aistudio.google.com/apikey) |
 
-## トラブルシューティング
+## Troubleshooting
 
-**HTML取得に失敗する** - 一部の論文はHTML版が未提供。メタデータのみ保存されます。
+**HTML fetch fails** - Some papers don't have an HTML version available. Only metadata will be saved.
 
-**arXiv IDが見つからない** - 古い論文やarXivに未登録の論文はスキップされます。
+**arXiv ID not found** - Old papers or papers not registered on arXiv will be skipped.
