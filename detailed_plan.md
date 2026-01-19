@@ -122,11 +122,16 @@ papers-bot/
 依存: arxiv, requests, beautifulsoup4, lxml
 """
 
+import re
 import arxiv
 import requests
 from bs4 import BeautifulSoup
 from dataclasses import dataclass
 from datetime import datetime
+from time import sleep
+
+# arXiv APIのレート制限対策（3秒推奨）
+ARXIV_API_DELAY = 3.0
 
 @dataclass
 class Paper:
@@ -136,6 +141,35 @@ class Paper:
     abstract: str
     published: datetime
     categories: list[str]
+
+def parse_arxiv_id(input_str: str) -> str:
+    """
+    様々な形式のarXiv ID入力を正規化
+
+    対応形式:
+        - 2401.12345
+        - 2401.12345v1
+        - https://arxiv.org/abs/2401.12345
+        - https://arxiv.org/html/2401.12345v1
+        - arXiv:2401.12345
+        - hep-th/9901001 (古い形式)
+
+    Returns:
+        str: 正規化されたarXiv ID (例: "2401.12345v1", "hep-th/9901001")
+    """
+    s = input_str.strip()
+
+    # URL形式: https://arxiv.org/abs/... or https://arxiv.org/html/...
+    url_match = re.search(r'arxiv\.org/(?:abs|html|pdf)/(.+?)(?:\.pdf)?$', s)
+    if url_match:
+        return url_match.group(1)
+
+    # arXiv:プレフィックス形式
+    if s.lower().startswith('arxiv:'):
+        return s[6:]
+
+    # そのまま返す (bare ID または 古い形式)
+    return s
 
 def fetch_metadata(arxiv_id: str) -> Paper:
     """
@@ -238,6 +272,9 @@ from dataclasses import dataclass
 from time import sleep
 
 BASE_URL = "https://api.semanticscholar.org/graph/v1"
+
+# Semantic Scholar APIのレート制限対策
+S2_API_DELAY = 1.0  # 認証なしの場合は控えめに
 
 @dataclass
 class Reference:
@@ -413,17 +450,33 @@ def select_important_citations(
 ストレージ管理モジュール
 """
 
-from pathlib import Path
+import re
 import json
+from pathlib import Path
 from datetime import datetime
 
 DATA_DIR = Path("data/papers")
 
+def normalize_id_for_path(arxiv_id: str) -> str:
+    """
+    arXiv IDをファイルシステム用に正規化
+
+    - バージョン番号を除去
+    - スラッシュをアンダースコアに置換 (古い形式: hep-th/9901001 → hep-th_9901001)
+    """
+    # バージョン番号を除去 (新形式のみ。古い形式にはvが含まれない想定)
+    if re.match(r'^\d{4}\.\d+', arxiv_id):
+        base_id = arxiv_id.split("v")[0]
+    else:
+        base_id = arxiv_id
+
+    # スラッシュをアンダースコアに置換
+    return base_id.replace("/", "_")
+
 def get_paper_dir(arxiv_id: str) -> Path:
     """論文のディレクトリパスを取得"""
-    # バージョン番号を除去して正規化
-    base_id = arxiv_id.split("v")[0]
-    return DATA_DIR / base_id
+    safe_id = normalize_id_for_path(arxiv_id)
+    return DATA_DIR / safe_id
 
 def save_metadata(arxiv_id: str, metadata: dict) -> Path:
     """メタデータをJSONとして保存"""
@@ -516,7 +569,7 @@ from src import ingest, references, citation_select, storage, config
 
 def cmd_ingest(args):
     """論文を取り込む"""
-    arxiv_id = args.arxiv_id
+    arxiv_id = ingest.parse_arxiv_id(args.arxiv_id)
 
     # 既に取り込み済みの場合はスキップ
     if storage.is_ingested(arxiv_id) and not args.force:
@@ -559,13 +612,15 @@ def cmd_ingest(args):
 
 def cmd_refs(args):
     """参考文献を抽出"""
-    arxiv_id = args.arxiv_id
+    arxiv_id = ingest.parse_arxiv_id(args.arxiv_id)
 
     print(f"Getting Semantic Scholar paper ID for {arxiv_id}...")
     paper_id = references.get_paper_id(arxiv_id)
     if not paper_id:
-        print(f"Error: Paper not found in Semantic Scholar")
-        sys.exit(1)
+        print(f"Warning: Paper not found in Semantic Scholar (may not be indexed yet)")
+        print(f"Saving empty references list.")
+        storage.save_references(arxiv_id, [], None)
+        return
 
     print(f"Fetching references...")
     refs = references.fetch_references(paper_id, limit=args.limit)
@@ -609,7 +664,9 @@ def cmd_refs(args):
 
 def cmd_ingest_important(args):
     """重要引用として選別された論文を取り込む"""
-    arxiv_id = args.arxiv_id
+    from time import sleep
+
+    arxiv_id = ingest.parse_arxiv_id(args.arxiv_id)
 
     refs_path = storage.get_paper_dir(arxiv_id) / "refs.json"
     if not refs_path.exists():
@@ -665,6 +722,9 @@ def cmd_ingest_important(args):
             print(f"  Done: {paper.title}")
         except Exception as e:
             print(f"  Error: {e}")
+
+        # レート制限対策
+        sleep(ingest.ARXIV_API_DELAY)
 
 def main():
     parser = argparse.ArgumentParser(description="arXiv論文管理ツール")
@@ -735,6 +795,18 @@ python main.py ingest-important 2401.12345
 # 4. QA・アイデア生成はClaude Codeで実行
 # data/papers/2401.12345/ 配下のファイルを読み込んでClaude Codeに質問
 ```
+
+---
+
+## 設計決定事項
+
+| 項目 | 決定 |
+|------|------|
+| arXiv ID入力形式 | 全形式対応（URL、arXiv:prefix、bare ID、古い形式） |
+| 古いID形式の保存 | `/` を `_` に置換（例: `hep-th/9901001` → `hep-th_9901001`） |
+| Semantic Scholar未登録時 | 警告を出して空のrefs.jsonを保存し続行 |
+| レート制限対策 | arXiv API: 3秒、Semantic Scholar: 1秒のsleepを挿入 |
+| テキスト抽出品質 | 数式やテーブルの劣化は許容（`get_text()`で十分） |
 
 ---
 
