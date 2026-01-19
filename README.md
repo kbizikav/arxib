@@ -1,6 +1,8 @@
-# papers-bot
+# arxib
 
-A CLI tool for ingesting arXiv papers, automatically selecting important prior works, and batch ingestion.
+> arXiv + library = **arxib**
+
+A smart library for arXiv papers. Ingest papers, automatically select important prior works, and explore research with AI-powered QA and ideation.
 
 ## Quick Start
 
@@ -78,7 +80,7 @@ When you launch Claude Code in this repository, it can autonomously search paper
 
 ```bash
 # Launch Claude Code in the repository
-cd papers-bot
+cd arxib
 claude
 
 # Example questions

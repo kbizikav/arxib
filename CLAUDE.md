@@ -1,6 +1,6 @@
-# papers-bot: Claude Code Instructions
+# arxib: Claude Code Instructions
 
-This repository is an arXiv paper management system. You can ingest papers, search through them, answer questions, and propose research ideas.
+arxib (arXiv + library) is an arXiv paper management system. You can ingest papers, search through them, answer questions, and propose research ideas.
 
 ## Data Structure
 
